@@ -1,26 +1,8 @@
 services:
-  mongodb:
-    image: mongo:7
-    restart: unless-stopped
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:-docutrack}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env}
-    volumes:
-      - mongodb_data:/data/db
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-
   app:
     build:
       context: .
     restart: unless-stopped
-    depends_on:
-      mongodb:
-        condition: service_healthy
     env_file:
       - .env
     environment:
@@ -45,5 +27,4 @@ services:
       start_period: 10s
 
 volumes:
-  mongodb_data:
   private_uploads:
