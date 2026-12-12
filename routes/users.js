@@ -65,7 +65,7 @@ router.post("/", authorize("users:create"), async (req, res, next) => {
       });
     }
 
-    const allowedRoles = ["admin", "manager", "employee"];
+    const allowedRoles = ["admin", "manager", "viewer"];
 
     if (!allowedRoles.includes(role)) {
       return res.status(400).json({
@@ -148,7 +148,7 @@ router.post("/", authorize("users:create"), async (req, res, next) => {
 });
 
 // CHANGE ROLE OR ACCOUNT STATUS
-// REPLACE your existing PATCH /:id endpoint with this
+// Changes to access or credentials invalidate prior sessions.
 
 router.patch("/:id", authorize("users:update"), async (req, res, next) => {
   try {
@@ -170,6 +170,9 @@ router.patch("/:id", authorize("users:update"), async (req, res, next) => {
     }
 
     const { name, email, password, role, active, organizationId } = req.body;
+    if (user.id === req.user.sub && (active === false || (role && role !== user.role))) {
+      return res.status(400).json({ message: "Another administrator must change your access" });
+    }
 
     // Update name
     if (name !== undefined) {
@@ -185,7 +188,7 @@ router.patch("/:id", authorize("users:update"), async (req, res, next) => {
 
       const existing = await User.findOne({
         _id: { $ne: user._id },
-        organizationId: user.organizationId,
+        organizationId: isSuperAdmin && organizationId ? organizationId : user.organizationId,
         email: normalizedEmail,
       });
 
@@ -258,6 +261,8 @@ router.patch("/:id", authorize("users:update"), async (req, res, next) => {
       user.organizationId = organizationId;
     }
 
+    if (user.isModified("password") || user.isModified("active") ||
+        user.isModified("role") || user.isModified("organizationId")) user.sessionVersion += 1;
     await user.save();
 
     res.json({
@@ -275,6 +280,17 @@ router.patch("/:id", authorize("users:update"), async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+router.delete("/:id", authorize("users:delete"), async (req, res, next) => {
+  try {
+    if (req.params.id.toLowerCase() === req.user.sub) return res.status(400).json({ message: "Cannot delete your own account" });
+    const filter = { _id: req.params.id, role: { $ne: "super_admin" } };
+    if (req.user.role !== "super_admin") filter.organizationId = req.user.organizationId;
+    const user = await User.findOneAndDelete(filter);
+    if (!user) return res.status(404).json({ message: "User not found" });
+    res.json({ success: true, user: { _id: user._id, organizationId: user.organizationId } });
+  } catch (error) { next(error); }
 });
 
 module.exports = router;

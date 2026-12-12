@@ -8,6 +8,8 @@ const taskSchema = new mongoose.Schema(
       index: true,
     },
 
+    documentId: { type: mongoose.Schema.Types.ObjectId, ref: "Document" },
+    renewalKey: { type: String, unique: true, sparse: true },
     title: {
       type: String,
       required: true,

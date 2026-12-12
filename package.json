@@ -4,14 +4,19 @@
   "private": true,
   "main": "server.js",
   "scripts": {
+    "test": "node --test test/integration.test.js",
     "start": "node server.js",
+    "start:full": "node scripts/fullstack.js",
     "dev": "nodemon server.js",
     "seed:admin": "node scripts/seedSuperAdmin.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/client-textract": "^3.1189.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.6",
     "dotenv": "^16.6.1",
+    "exceljs": "^4.4.0",
     "express": "^4.22.3",
     "express-rate-limit": "^7.5.1",
     "helmet": "^8.3.0",
@@ -19,9 +24,12 @@
     "mongoose": "^8.24.8",
     "morgan": "^1.12.1",
     "multer": "^1.4.5-lts.1",
-    "node-cron": "^3.0.3"
+    "node-cron": "^3.0.3",
+    "nodemailer": "^10.6.6",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
+    "mongodb-memory-server-core": "^10.4.3",
     "nodemon": "^3.1.9"
   }
 }

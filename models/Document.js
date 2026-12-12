@@ -10,11 +10,15 @@ const documentSchema = new mongoose.Schema(
 
     title: {
       type: String,
+      trim: true,
       required: true,
     },
 
     category: String,
     description: String,
+    employeeId: { type: mongoose.Schema.Types.ObjectId, ref: "Employee", default: null },
+    attachment: { type: Buffer, select: false },
+    attachmentName: String,
     fileUrl: String,
     fileName: String,
 

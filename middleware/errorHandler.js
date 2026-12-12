@@ -1,5 +1,7 @@
 function errorHandler(error, req, res, next) {
-  console.error(error);
+  if (error.type === "entity.parse.failed" || error.type === "entity.too.large") {
+    return res.status(error.status).json({ message: "Invalid request body or size" });
+  }
 
   if (error.code === 11000) {
     return res.status(409).json({
@@ -19,6 +21,7 @@ function errorHandler(error, req, res, next) {
     });
   }
 
+  console.error("Request failed", req.method, req.path, error.name);
   res.status(500).json({
     message: "Internal server error",
   });

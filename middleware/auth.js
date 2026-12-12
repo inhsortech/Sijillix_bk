@@ -1,4 +1,5 @@
 const jwt = require("jsonwebtoken");
+const Organization = require("../models/Organization");
 const User = require("../models/User");
 
 async function auth(req, res, next) {
@@ -19,9 +20,9 @@ async function auth(req, res, next) {
     );
 
     const user = await User.findById(payload.sub)
-      .select("name email role organizationId active");
+      .select("name email role organizationId active sessionVersion");
 
-    if (!user || !user.active) {
+    if (!user || !user.active || payload.version !== user.sessionVersion) {
       return res.status(401).json({
         message: "Account unavailable",
       });
@@ -41,6 +42,11 @@ async function auth(req, res, next) {
       return res.status(401).json({
         message: "Invalid organization session",
       });
+    }
+
+    if (user.role !== "super_admin" && (!user.organizationId ||
+        !(await Organization.exists({ _id: user.organizationId, active: true })))) {
+      return res.status(401).json({ message: "Organization unavailable" });
     }
 
     req.user = {

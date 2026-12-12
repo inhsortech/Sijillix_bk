@@ -52,7 +52,6 @@ router.get("/", async (req, res, next) => {
 });
 
 // UPDATE ORGANIZATION DETAILS
-// UPDATE ORGANIZATION DETAILS
 router.patch("/:id", async (req, res, next) => {
   try {
     const { name, code, email, phone, address, country } = req.body;
@@ -136,9 +135,10 @@ router.patch("/:id", async (req, res, next) => {
 // ACTIVATE / DEACTIVATE ORGANIZATION
 router.patch("/:id/status", async (req, res, next) => {
   try {
+    if (typeof req.body.active !== "boolean") return res.status(400).json({ message: "Active is required" });
     const organization = await Organization.findByIdAndUpdate(
       req.params.id,
-      { active: Boolean(req.body.active) },
+      { active: req.body.active },
       { new: true, runValidators: true }
     );
 

@@ -7,19 +7,9 @@ const Task = require("../models/Task");
 const auth = require("../middleware/auth");
 const { authorize } = require("../middleware/authorize");
 
-router.get("/", auth, authorize("dashboard:read"), async (req, res, next) => {
+router.get("/", auth, require("../middleware/organizationScope"), authorize("dashboard:read"), async (req, res, next) => {
   try {
-    const organizationId =
-      req.user.role === "super_admin"
-        ? req.query.organizationId
-        : req.user.organizationId;
-
-    if (!organizationId) {
-      return res.status(400).json({
-        message: "Please select an organization",
-      });
-    }
-
+    const { organizationId } = req;
     const [employees, documents, tasks, pendingTasks, completedTasks] =
       await Promise.all([
         Employee.countDocuments({ organizationId }),

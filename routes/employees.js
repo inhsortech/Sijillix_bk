@@ -4,13 +4,13 @@ const Employee = require("../models/Employee");
 const auth = require("../middleware/auth");
 const { authorize } = require("../middleware/authorize");
 
-router.use(auth);
+router.use(auth, require("../middleware/organizationScope"));
 
 // GET
 router.get("/", authorize("employees:read"), async (req, res, next) => {
   try {
     const employees = await Employee.find({
-      organizationId: req.user.organizationId,
+      organizationId: req.organizationId,
     }).sort({ createdAt: -1 });
 
     res.json({
@@ -28,7 +28,7 @@ router.post("/", authorize("employees:create"), async (req, res, next) => {
   try {
     const {
       employeeId, name, email, phone,
-      department, branch, nationality, jobTitle, joinDate,
+      department, branch, nationality, jobTitle, joinDate, status,
     } = req.body;
 
     if (!employeeId || !name) {
@@ -38,7 +38,7 @@ router.post("/", authorize("employees:create"), async (req, res, next) => {
     }
 
     const employee = await Employee.create({
-      organizationId: req.user.organizationId,
+      organizationId: req.organizationId,
       employeeId,
       name,
       email,
@@ -48,6 +48,7 @@ router.post("/", authorize("employees:create"), async (req, res, next) => {
       nationality,
       jobTitle,
       joinDate,
+      status,
     });
 
     res.status(201).json({
@@ -63,7 +64,7 @@ router.post("/", authorize("employees:create"), async (req, res, next) => {
 router.put("/:id", authorize("employees:update"), async (req, res, next) => {
   try {
     const allowedFields = [
-      "name", "email", "phone", "department",
+      "employeeId", "name", "email", "phone", "department",
       "branch", "nationality", "jobTitle", "joinDate", "status",
     ];
 
@@ -78,7 +79,7 @@ router.put("/:id", authorize("employees:update"), async (req, res, next) => {
     const employee = await Employee.findOneAndUpdate(
       {
         _id: req.params.id,
-        organizationId: req.user.organizationId,
+        organizationId: req.organizationId,
       },
       { $set: updates },
       { new: true, runValidators: true }
@@ -99,9 +100,12 @@ router.put("/:id", authorize("employees:update"), async (req, res, next) => {
 // DELETE
 router.delete("/:id", authorize("employees:delete"), async (req, res, next) => {
   try {
+    if (await require("../certificates/models").Certificate.exists({
+      organizationId:req.organizationId, employeeId:req.params.id, archived:false,
+    })) return res.status(409).json({message:"Reassign or archive linked certificates before deleting this employee."});
     const employee = await Employee.findOneAndDelete({
       _id: req.params.id,
-      organizationId: req.user.organizationId,
+      organizationId: req.organizationId,
     });
 
     if (!employee) {
@@ -110,6 +114,9 @@ router.delete("/:id", authorize("employees:delete"), async (req, res, next) => {
       });
     }
 
+    await require("../models/Document").updateMany(
+      { organizationId: req.organizationId, employeeId: employee._id }, { $set: { employeeId: null } }
+    );
     res.json({
       success: true,
       message: "Employee deleted",

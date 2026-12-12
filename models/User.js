@@ -34,6 +34,8 @@ const userSchema = new mongoose.Schema(
       default: "viewer",
     },
 
+    sessionVersion: { type: Number, default: 0 },
+
     active: {
       type: Boolean,
       default: true,
