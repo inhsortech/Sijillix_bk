@@ -16,7 +16,7 @@ To initialize a new database, set SUPER_ADMIN_NAME, SUPER_ADMIN_EMAIL and SUPER_
 
 ## Email sign-in
 
-Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and SMTP_FROM in the backend process environment using [the SMTP template](config/smtp.env.example). Use a sender approved by your mail provider. Port 465 uses implicit TLS and port 587 uses STARTTLS. Keep real credentials out of tracked files. Restart the API after configuration. Password sign-in works without SMTP. Email OTP requires a configured sender.
+For Gmail, copy [the SMTP template](config/smtp.env.example) to the backend .env.local and fill in SMTP_USER with the complete Gmail address and SMTP_PASS with its app password. SMTP_HOST=gmail selects Nodemailer's Gmail service and uses the signed-in address as the default sender. For a custom SMTP server, set SMTP_HOST to its hostname and supply SMTP_PORT, SMTP_USER, SMTP_PASS and SMTP_FROM. Keep real credentials out of tracked files. Restart the API or recreate the Compose app container after configuration. Password sign-in works without SMTP. Email OTP works independently of CERT_EMAIL_ENABLED, which controls certificate reminders.
 
 POST /api/auth/login with email and password returns a session directly. Alternatively, POST /api/auth/request-otp with email alone returns challengeId, expiresIn and resendAfter. Both accept organizationCode for shared addresses. Submit challengeId and a six-digit code string to POST /api/auth/verify-otp to obtain a session. POST /api/auth/resend-otp takes challengeId and returns a replacement challenge. Codes expire after five minutes and allow five guesses. Resending requires a 60-second wait. Start over after expiry. Tests intercept Nodemailer messages locally.
 
@@ -54,6 +54,12 @@ At 08:00 Asia/Riyadh the running API marks past active documents expired and cre
 
 Run `npm test` for HTTP integration checks. The tests use a temporary local MongoDB instance with a generated secret and download a MongoDB binary on first use. They do not use the configured database.
 
+## Organization announcements
+
+In Notifications, a super admin can use **New announcement** without first choosing an inbox. The inbox picker controls which organization is displayed. The separate Organizations field determines delivery. It starts with the selected inbox, if any. Select one or more active organizations or use **Select all active organizations**. Review the list before sending.
+
+Each selected organization receives its own in-app message. The sender sees it as read. Other users can mark their copies read independently. No email or WhatsApp message is generated. If some deliveries are unconfirmed, use **Retry failed** in the same dialog to reuse the original batch reference and avoid duplicates.
+
 ## Certificate management
 
 Open Certificates to register a company or employee certificate. The Documents screen continues to use the existing document collection. No records are migrated. Organization admins manage types, required employee types, the logo and notification settings. Managers can create, edit and submit certificates for review. Administrators can verify, approve, reject or archive them. Viewers can read and download records in their organization.
@@ -70,13 +76,25 @@ The API loads process variables first, then .env.local, then .env. Put real cred
 | --- | --- |
 | PUBLIC_APP_URL | Public API origin without /api. Set this before issuing QR codes. Localhost links only work on the local machine. |
 | SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM | Nodemailer login codes and reminder emails. |
-| CERT_EMAIL_ENABLED | Set true and enable email in organization Settings. Mail goes to the responsible user, or active organization admins if unassigned. Overdue messages include admins. |
+| CERT_EMAIL_ENABLED | Set true to allow the organization email switches described below. |
 | CERT_S3_BUCKET, AWS_REGION | Optional private S3 bucket for new certificate attachments. Otherwise use MongoDB. Keep the original bucket configured to read existing S3 files. |
 | CERT_OCR_ENABLED | Set true for explicit user-triggered AWS Textract extraction. The selected file is sent to AWS. Check suggested certificate numbers and ISO dates before saving. |
 | CERT_WHATSAPP_ENABLED | Set true and enter a consenting recipient in Settings. |
 | TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM, TWILIO_CONTENT_SID | Twilio approved WhatsApp sender as +country-number and approved template with variable 1 for title and variable 2 for expiry. |
 
 Use the AWS SDK credential chain, preferably a deployment role. Grant object read and write for the configured private bucket and DetectDocumentText only if OCR is enabled. No credentials are sent to the frontend. Keep the S3 bucket private. S3 applies to new certificate attachments; existing general documents remain in MongoDB. Attachments support PDF, PNG and JPEG up to 1 MiB. The logo limit is 128 KiB.
+
+### Email preferences
+
+With SMTP configured, sign-in codes and password-change notices work independently of the organization switches. Password changes by an administrator notify the previous email address. Sign-in codes expire in five minutes. No second message is sent when a code expires.
+
+Set CERT_EMAIL_ENABLED=true and use Settings in each organization to opt into any of the following.
+
+- Certificate expiry emails go to the responsible user, or active organization admins when unassigned. The first overdue notice also goes to active admins. Duplicate recipients receive one copy.
+- Verification and renewal emails notify active organization admins when a renewal awaits review. Approval or rejection goes to the submitter and responsible user. Initial verification goes to the creator and responsible user if they are active members of the organization.
+- Task assignment emails go to the new assignee on manual assignment or reassignment. Automatically generated renewal tasks use the expiry reminder schedule.
+
+Activity notices are best effort. An email failure does not roll back a saved task, certificate or password change.
 
 The QR link is public to anyone with its random URL. It returns the type, number suffix, expiry and organization verification status. It does not authenticate an external issuer. Archiving disables the QR. The endpoints under /api/certificates otherwise require authenticated organization scope. Super admins supply the organizationId query parameter.
 

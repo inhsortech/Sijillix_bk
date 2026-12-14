@@ -37,11 +37,17 @@ async function save(req, res, next) {
     if (values.assignedTo && !(await User.exists({ _id: values.assignedTo, organizationId, active: true }))) {
       return res.status(400).json({ message: "Invalid task assignee" });
     }
+    const previous = req.params.id && values.assignedTo
+      ? await Task.findOne({ _id: req.params.id, organizationId }).select("assignedTo")
+      : null;
     const task = req.params.id
       ? await Task.findOneAndUpdate({ _id: req.params.id, organizationId },
           { $set: values }, { new: true, runValidators: true })
       : await Task.create({ ...values, organizationId, createdBy: req.user.sub });
     if (!task) return res.status(404).json({ message: "Task not found" });
+    if (values.assignedTo && String(previous?.assignedTo) !== String(task.assignedTo)) {
+      await require("../config/activityMail").activity("task", task, [task.assignedTo]);
+    }
     await task.populate(assignee(organizationId));
     res.status(req.params.id ? 200 : 201).json({ success: true, task });
   } catch (error) { next(error); }

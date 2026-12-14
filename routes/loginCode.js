@@ -33,7 +33,9 @@ async function issue(user, res, previousId) {
   }
   try {
     await mail.sendCode(user.email, code);
-  } catch {
+  } catch (error) {
+    // Never log the OTP, address, SMTP response or credentials.
+    console.error("OTP delivery failed", error.code || error.name, error.responseCode || "");
     await LoginCode.deleteOne({ challengeId });
     return res.status(503).json({ message: "Could not send the email. Sign in again or contact your administrator." });
   }

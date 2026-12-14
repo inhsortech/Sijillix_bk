@@ -12,7 +12,7 @@ module.exports = function audit(req, res, next) {
       const organizationId = resource === "organizations" ? id :
         req.organizationId || record?.organizationId || req.user.organizationId;
       AuditLog.create({
-        organizationId, userId: req.user.sub, module: resource,
+        organizationId, userId: req.user.sub, module: req.path === "/notifications" ? "announcements" : resource,
         action: (resource === "certificates" && req.path.endsWith("/review") && req.body.decision) || (req.path.endsWith("/renew") ? "Renewal submitted" : null) || ({ POST:"Created", PUT:"Updated", PATCH:"Updated", DELETE:"Deleted" })[req.method],
         description: String(id),
       }).catch(error => console.error("Audit write failed", error.name));

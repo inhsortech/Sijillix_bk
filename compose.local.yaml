@@ -1,0 +1,18 @@
+services:
+  app:
+    ports: !override
+      - "127.0.0.1:5000:5000"
+    environment:
+      HOST: 0.0.0.0
+      FRONTEND_URL: http://localhost:4000,http://127.0.0.1:4000
+      PUBLIC_APP_URL: http://127.0.0.1:5000
+  frontend:
+    build:
+      context: ../Sijillix_fr
+      args:
+        VITE_API_URL: http://127.0.0.1:5000/api
+    ports:
+      - "127.0.0.1:4000:80"
+    depends_on:
+      app:
+        condition: service_healthy

@@ -102,6 +102,7 @@ router.patch("/me/password", auth, passwordLimit, async (req, res, next) => {
     const result = await User.updateOne({ _id: user._id, active: true, password: user.password },
       { $set: { password: hash }, $inc: { sessionVersion: 1 } });
     if (!result.modifiedCount) return res.status(409).json({ message: "Account changed. Sign in again." });
+    await require("../config/activityMail").activity("password", user);
     res.json({ success: true });
   } catch (error) { next(error); }
 });

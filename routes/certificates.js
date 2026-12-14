@@ -7,6 +7,10 @@ const User = require("../models/User");
 const Organization = require("../models/Organization");
 const Task = require("../models/Task");
 const { authorize } = require("../middleware/authorize");
+const { Types } = require("mongoose");
+const { activity, configured } = require("../config/activityMail");
+const notificationWindow = 200;
+const newestFirst = { createdAt: -1, _id: -1 };
 
 const handle = fn => (req,res,next) => Promise.resolve(fn(req,res)).catch(error => {
   if (error.publicStatus) return res.status(error.publicStatus).json({message:error.message});
@@ -31,6 +35,14 @@ async function verify(req,res) {
 router.get("/verify/:reference",handle(verify));
 
 router.use(require("../middleware/auth"),require("../middleware/organizationScope"),authorize("documents:read"));
+router.get("/branding",handle(async(req,res)=>{
+  const {organizationId}=req;
+  const [organization,prefs]=await Promise.all([
+    Organization.findById(organizationId).select("name").lean(),
+    settings(organizationId),
+  ]);
+  res.set("Cache-Control","private, no-store").json({name:organization.name,logo:prefs.logo || ""});
+}));
 router.get("/",handle(async(req,res)=>{
   const {organizationId} = req;
   const [rows,prefs,employees,users,notices,organization] = await Promise.all([
@@ -38,25 +50,61 @@ router.get("/",handle(async(req,res)=>{
     settings(organizationId),
     Employee.find({organizationId}).select("name employeeId department status").sort({name:1}),
     User.find({organizationId,active:true}).select("name").sort({name:1}),
-    Notice.find({organizationId}).sort({createdAt:-1}).limit(200).lean(),
-    Organization.findById(organizationId).select("name"),
+    Notice.find({organizationId}).sort(newestFirst).limit(notificationWindow).lean(),
+    Organization.findById(organizationId).select("name code"),
   ]);
   const config = prefs.toObject();
   if (!["admin","super_admin"].includes(req.user.role)) delete config.whatsapp;
   res.set("Cache-Control","no-store").json({
     rows:rows.map(describe), settings:config, employees, users, organization,
     notices:notices.map(({readBy,...n})=>({...n,read:readBy.some(id=>String(id)===req.user.sub)})),
-    features:{ ocr:process.env.CERT_OCR_ENABLED==="true", email:process.env.CERT_EMAIL_ENABLED==="true",
+    features:{ ocr:process.env.CERT_OCR_ENABLED==="true", email:process.env.CERT_EMAIL_ENABLED==="true", smtpReady:configured(),
       whatsapp:process.env.CERT_WHATSAPP_ENABLED==="true" },
   });
 }));
 router.get("/report",handle(report));
 router.post("/import",admin,handle(importRows));
 router.post("/ocr",edit,handle(async(req,res)=>res.json(await ocr(req.body))));
+router.post("/notifications", authorize("announcements:send"), handle(async(req,res)=>{
+  const {title,message,batchId}=req.body;
+  check(title && title.length<=120, "Enter a subject of up to 120 characters.");
+  check(message && message.length<=2000, "Enter a message of up to 2,000 characters.");
+  if (batchId !== undefined) check(/^[a-f0-9]{32}$/.test(batchId), "Invalid announcement reference.");
+  const notice = new Notice({
+    organizationId:req.organizationId, kind:"announcement", title, message,
+    senderName:req.user.name, readBy:[req.user.sub],
+  });
+  // A retry after a lost response must not deliver a second copy to this inbox.
+  notice.renewalKey=batchId
+    ? ["announcement",req.user.sub,notice.organizationId,batchId].join(":")
+    : "announcement:"+notice.id;
+  try {
+    await notice.save();
+  } catch (error) {
+    if (!batchId || error.code !== 11000) throw error;
+    const existing=await Notice.findOne({organizationId:req.organizationId,renewalKey:notice.renewalKey});
+    if (!existing || existing.title!==title || existing.message!==message) {
+      return res.status(409).json({message:"This announcement reference is already in use."});
+    }
+    return res.json({recordId:existing.id,alreadySent:true});
+  }
+  res.status(201).json({success:true,recordId:notice.id});
+}));
+router.get("/notifications/unread", handle(async (req, res) => {
+  // Count exactly the notifications available in the user's inbox.
+  const [result] = await Notice.aggregate([
+    { $match: { organizationId: new Types.ObjectId(req.organizationId) } },
+    { $sort: newestFirst },
+    { $limit: notificationWindow },
+    { $match: { readBy: { $ne: new Types.ObjectId(req.user.sub) } } },
+    { $count: "count" },
+  ]);
+  res.set("Cache-Control", "no-store").json({ count: result?.count ?? 0 });
+}));
 router.patch("/notifications/:id",handle(async(req,res)=>{
   const updated = await Notice.updateOne({_id:req.params.id,organizationId:req.organizationId},
     {$addToSet:{readBy:req.user.sub}});
-  if (!updated.matchedCount) return res.sendStatus(404);
+  if (!updated.matchedCount) return res.status(404).json({ message: "Notification not found" });
   res.json({read:true});
 }));
 router.put("/settings",admin,handle(async(req,res)=>{
@@ -73,6 +121,8 @@ router.put("/settings",admin,handle(async(req,res)=>{
   }
   if (body.intervals !== undefined) prefs.intervals=intervals(body.intervals);
   if (body.emailEnabled !== undefined) prefs.email=body.emailEnabled==="yes";
+  if (body.renewalEmail !== undefined) prefs.renewalEmail=body.renewalEmail==="yes";
+  if (body.taskEmail !== undefined) prefs.taskEmail=body.taskEmail==="yes";
   if (body.whatsapp !== undefined) {
     check(!body.whatsapp || /^\+[1-9]\d{7,14}$/.test(body.whatsapp),"Use an international phone number");
     prefs.whatsapp=body.whatsapp;
@@ -137,11 +187,14 @@ router.post("/:id/renew",edit,handle(async(req,res)=>{
   check(req.body.attachment,"Attach the replacement certificate");
   row.renewal={...values,...await upload(req.body,req.organizationId),submittedBy:req.user.sub,submittedAt:new Date()};
   await row.save();
+  await activity("submitted",row);
   res.json({success:true,certificate:row});
 }));
 router.patch("/:id/review",admin,handle(async(req,res)=>{
   const row=await find(req);
   const {decision,renewalId}=req.body;
+  const contact = row.renewal?.submittedBy || row.createdBy;
+  const alreadyVerified = row.verified;
   const oldExpiry=row.expires;
   if (decision==="verify") check(!row.renewal,"Review the renewal first");
   else {
@@ -155,6 +208,7 @@ router.patch("/:id/review",admin,handle(async(req,res)=>{
   if (decision!=="reject") Object.assign(row,{verified:true,verifiedAt:new Date(),verifiedBy:req.user.sub});
   await row.save();
   if (decision==="approve") await closeTask(row,oldExpiry);
+  if (decision!=="verify" || !alreadyVerified) await activity(decision,row,[contact,row.responsible]);
   res.json({success:true,certificate:row});
 }));
 router.delete("/:id",admin,handle(async(req,res)=>{

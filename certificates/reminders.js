@@ -26,13 +26,7 @@ async function notify(row, prefs, days, renewalKey, owner) {
   }
   if (prefs.email && process.env.CERT_EMAIL_ENABLED==="true") {
     try {
-      const {transport,SMTP_FROM}=require("../config/loginMail").smtp();
-      const admins = !owner || days<0 ? await User.find({organizationId,role:"admin",active:true}).select("email") : [];
-      const recipients = new Set([...admins.map(a=>a.email),owner?.email].filter(Boolean));
-      if (!recipients.size) throw new Error("No recipients");
-      for (const address of recipients) await transport.sendMail({from:SMTP_FROM,to:{address},
-        subject:days<0 ? "Sijillix certificate expired" : "Sijillix certificate reminder",
-        text:title+" — expiry date "+expires+". Open Sijillix to review this certificate."});
+      await require("../config/activityMail").expiry(row, days, owner);
       notice.email="Sent";
     } catch { notice.email="Failed"; }
   }

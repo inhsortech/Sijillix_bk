@@ -13,6 +13,7 @@ const preferences = new Schema({
   requiredTypes: [String],
   intervals: { type: [Number], default: [90,60,30,15,7,1,0] },
   logo: String, whatsapp: String, email: Boolean,
+  renewalEmail: Boolean, taskEmail: Boolean,
 });
 const version = {
   number: { type: String, required: true }, issued: String, expires: { type:String, required:true },
@@ -33,6 +34,8 @@ certificate.index({organizationId:1,type:1,number:1},{unique:true,partialFilterE
 const file = new Schema({ organizationId, data: Buffer, key: String, mime:String, filename:String });
 const notification = new Schema({
   organizationId, certificateId:Id, title:String, expires:String, days:Number,
+  kind: {type:String, enum:["reminder","announcement"], default:"reminder"},
+  message: {type:String, maxlength:2000}, senderName:String,
   renewalKey:String, readBy:[Id], email:String, whatsapp:String,
 }, {timestamps:true});
 notification.index({renewalKey:1,days:1},{unique:true});

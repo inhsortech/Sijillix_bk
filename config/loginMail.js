@@ -1,14 +1,19 @@
 const nodemailer = require("nodemailer");
 
 function smtp() {
-  const { SMTP_HOST, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
+  const { SMTP_HOST, SMTP_USER, SMTP_PASS } = process.env;
+  const gmail = SMTP_HOST?.trim().toLowerCase() === "gmail";
+  const SMTP_FROM = process.env.SMTP_FROM || (gmail && `Sijillix <${SMTP_USER}>`);
   const port = Number(process.env.SMTP_PORT || 587);
-  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS || !SMTP_FROM) {
+  const pass = gmail ? SMTP_PASS?.replace(/\s/g, "") : SMTP_PASS;
+  if (!SMTP_HOST || !SMTP_USER || !pass || !SMTP_FROM) {
     throw new Error("Missing SMTP configuration");
   }
   const transport = nodemailer.createTransport({
-    host: SMTP_HOST, port, secure: port === 465, requireTLS: true,
-    auth: { user: SMTP_USER, pass: SMTP_PASS },
+    ...(gmail ? { service: "gmail" } : {
+      host: SMTP_HOST, port, secure: port === 465, requireTLS: true,
+    }),
+    auth: { user: SMTP_USER, pass },
     connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000,
   });
   return {transport, SMTP_FROM};

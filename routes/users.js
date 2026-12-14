@@ -169,6 +169,7 @@ router.patch("/:id", authorize("users:update"), async (req, res, next) => {
       });
     }
 
+    const originalEmail = user.email;
     const { name, email, password, role, active, organizationId } = req.body;
     if (user.id === req.user.sub && (active === false || (role && role !== user.role))) {
       return res.status(400).json({ message: "Another administrator must change your access" });
@@ -263,7 +264,9 @@ router.patch("/:id", authorize("users:update"), async (req, res, next) => {
 
     if (user.isModified("password") || user.isModified("active") ||
         user.isModified("role") || user.isModified("organizationId")) user.sessionVersion += 1;
+    const passwordChanged = user.isModified("password");
     await user.save();
+    if (passwordChanged) await require("../config/activityMail").activity("password", { email: originalEmail });
 
     res.json({
       success: true,
